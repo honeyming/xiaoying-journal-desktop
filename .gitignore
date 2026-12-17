@@ -1,0 +1,17 @@
+.venv/
+.build/
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-tmp/
+.taste-skill/
+data/
+logs/
+token.txt
+*.log
+*.bak-*
+.env
+.env.*

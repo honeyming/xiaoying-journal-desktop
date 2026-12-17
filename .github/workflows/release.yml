@@ -1,0 +1,103 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      XIAOYING_WINDOWS_CERTIFICATE: ${{ github.workspace }}\windows-release.pfx
+      XIAOYING_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.XIAOYING_WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - name: Check out repository and tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Restore public Windows signing certificate
+        shell: pwsh
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.XIAOYING_WINDOWS_CERTIFICATE_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CERTIFICATE_BASE64)) {
+            throw "Missing XIAOYING_WINDOWS_CERTIFICATE_BASE64 secret."
+          }
+          if ([string]::IsNullOrWhiteSpace($env:XIAOYING_WINDOWS_CERTIFICATE_PASSWORD)) {
+            throw "Missing XIAOYING_WINDOWS_CERTIFICATE_PASSWORD secret."
+          }
+          [IO.File]::WriteAllBytes(
+            $env:XIAOYING_WINDOWS_CERTIFICATE,
+            [Convert]::FromBase64String($env:CERTIFICATE_BASE64)
+          )
+
+      - name: Build Windows tray package
+        shell: pwsh
+        run: ./scripts/build-windows.ps1 -Python python
+
+      - name: Run full service and tray tests
+        shell: pwsh
+        run: |
+          ./.build/venv/Scripts/python.exe -m pytest -q
+
+      - name: Package release archive and checksums
+        shell: pwsh
+        run: |
+          $package = "dist\XiaoyingJournal-windows-x64"
+          $archive = "dist\XiaoyingJournal-windows-x64.zip"
+          Compress-Archive -Path $package -DestinationPath $archive -Force
+          $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$archiveHash  XiaoyingJournal-windows-x64.zip" |
+            Set-Content -LiteralPath "dist\XiaoyingJournal-windows-x64.zip.sha256" -Encoding ASCII
+          Copy-Item -LiteralPath (Join-Path $package "SHA256SUMS.txt") "dist\SHA256SUMS.txt" -Force
+
+      - name: Prepare release notes
+        shell: pwsh
+        run: |
+          $project = Get-Content -Raw pyproject.toml
+          $version = [regex]::Match(
+            $project,
+            '(?m)^version\s*=\s*"([^"]+)"'
+          ).Groups[1].Value
+          $text = Get-Content -Raw CHANGELOG.md
+          $pattern = "(?ms)^##\s+" + [regex]::Escape($version) +
+            "\s+-\s+\d{4}-\d{2}-\d{2}\s*\r?\n(.*?)(?=^##\s+|\z)"
+          $match = [regex]::Match($text, $pattern)
+          if (-not $match.Success) {
+            throw "CHANGELOG.md has no $version section."
+          }
+          [IO.File]::WriteAllText(
+            "release-notes.md",
+            $match.Groups[1].Value.Trim() + "`n",
+            [Text.UTF8Encoding]::new($false)
+          )
+
+      - name: Create draft GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            "dist\XiaoyingJournal-windows-x64.zip" `
+            "dist\XiaoyingJournal-windows-x64.zip.sha256" `
+            "dist\SHA256SUMS.txt" `
+            "LICENSE" `
+            --draft `
+            --title "小樱随记桌面 ${{ github.ref_name }}" `
+            --notes-file release-notes.md

@@ -1,0 +1,54 @@
+name: Desktop CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -e .
+      - name: Audit public desktop tree
+        shell: pwsh
+        run: ./scripts/audit-public-release.ps1 -RepositoryRoot .
+      - name: Run journal backend tests
+        run: python -m pytest -q
+
+  windows-build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Build standalone Windows tray executable
+        shell: pwsh
+        run: ./scripts/build-windows.ps1 -Python python
+      - name: Run tray integration tests
+        shell: pwsh
+        run: ./.build/venv/Scripts/python.exe -m pytest -q tests/test_tray.py
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: XiaoyingJournal-windows-x64
+          path: dist/XiaoyingJournal-windows-x64/
+          if-no-files-found: error
