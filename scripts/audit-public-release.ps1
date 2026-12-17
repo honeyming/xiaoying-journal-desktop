@@ -115,7 +115,10 @@ foreach ($relative in $tracked) {
     if (-not (Test-Path -LiteralPath $absolute -PathType Leaf)) {
         continue
     }
-    $item = Get-Item -LiteralPath $absolute
+    $item = [IO.FileInfo]::new($absolute)
+    if (-not $item.Exists) {
+        continue
+    }
     if ($item.Length -gt 6MB) {
         continue
     }
