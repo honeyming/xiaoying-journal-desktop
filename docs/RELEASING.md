@@ -1,13 +1,15 @@
 # Releasing the Windows desktop package
 
 The desktop release workflow builds `XiaoyingJournal.exe` on a clean Windows
-runner, runs the full Python and tray tests, signs the executable, creates
-checksums and opens a draft GitHub Release for manual review.
+runner, runs the full Python and tray tests, creates checksums and opens a
+draft GitHub Release for manual review. If the public signing secrets are
+configured, it also signs and verifies the executable; otherwise the draft
+release clearly marks the package as unsigned.
 
 ## One-time signing setup
 
 Use a code-signing certificate dedicated to the public project. Do not reuse a
-private personal certificate. Add these repository secrets:
+private personal certificate. Add both repository secrets to enable signing:
 
 - `XIAOYING_WINDOWS_CERTIFICATE_BASE64`: Base64 of the public `.pfx`
 - `XIAOYING_WINDOWS_CERTIFICATE_PASSWORD`: PFX password
@@ -21,7 +23,9 @@ On PowerShell:
 ```
 
 The workflow uses the Windows SDK `signtool` with SHA-256 and a timestamp
-server. A local unsigned build is still available:
+server. Leaving both secrets unset is supported for community releases and
+produces an explicitly marked unsigned package. A local unsigned build is also
+available:
 
 ```powershell
 .\scripts\build-windows.ps1

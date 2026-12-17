@@ -19,3 +19,5 @@
   and CI coverage.
 - Keep optional speech helper loading user-configured, and replace personal
   paths and location fixtures in the public test suite with synthetic values.
+- Allow the Windows release workflow to produce an explicitly marked unsigned
+  package with SHA-256 checksums until public code-signing secrets are set.

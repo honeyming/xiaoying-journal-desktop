@@ -16,9 +16,6 @@ jobs:
   windows-release:
     runs-on: windows-latest
     timeout-minutes: 45
-    env:
-      XIAOYING_WINDOWS_CERTIFICATE: ${{ github.workspace }}\windows-release.pfx
-      XIAOYING_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.XIAOYING_WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - name: Check out repository and tag
         uses: actions/checkout@v4
@@ -31,21 +28,30 @@ jobs:
           python-version: "3.13"
           cache: pip
 
-      - name: Restore public Windows signing certificate
+      - name: Prepare optional public Windows signing certificate
         shell: pwsh
         env:
           CERTIFICATE_BASE64: ${{ secrets.XIAOYING_WINDOWS_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.XIAOYING_WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:CERTIFICATE_BASE64)) {
-            throw "Missing XIAOYING_WINDOWS_CERTIFICATE_BASE64 secret."
+          $hasCertificate = -not [string]::IsNullOrWhiteSpace($env:CERTIFICATE_BASE64)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:CERTIFICATE_PASSWORD)
+          if (-not $hasCertificate -and -not $hasPassword) {
+            Write-Host "No public Windows signing certificate configured; building an unsigned release."
+            exit 0
           }
-          if ([string]::IsNullOrWhiteSpace($env:XIAOYING_WINDOWS_CERTIFICATE_PASSWORD)) {
-            throw "Missing XIAOYING_WINDOWS_CERTIFICATE_PASSWORD secret."
+          if (-not $hasCertificate -or -not $hasPassword) {
+            throw "Set both XIAOYING_WINDOWS_CERTIFICATE_BASE64 and XIAOYING_WINDOWS_CERTIFICATE_PASSWORD, or neither."
           }
+          $certificatePath = Join-Path $env:RUNNER_TEMP "windows-release.pfx"
           [IO.File]::WriteAllBytes(
-            $env:XIAOYING_WINDOWS_CERTIFICATE,
+            $certificatePath,
             [Convert]::FromBase64String($env:CERTIFICATE_BASE64)
           )
+          "XIAOYING_WINDOWS_CERTIFICATE=$certificatePath" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "XIAOYING_WINDOWS_CERTIFICATE_PASSWORD=$env:CERTIFICATE_PASSWORD" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Build Windows tray package
         shell: pwsh
@@ -69,6 +75,8 @@ jobs:
 
       - name: Prepare release notes
         shell: pwsh
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.XIAOYING_WINDOWS_CERTIFICATE_BASE64 }}
         run: |
           $project = Get-Content -Raw pyproject.toml
           $version = [regex]::Match(
@@ -82,9 +90,14 @@ jobs:
           if (-not $match.Success) {
             throw "CHANGELOG.md has no $version section."
           }
+          $signingNotice = if ([string]::IsNullOrWhiteSpace($env:CERTIFICATE_BASE64)) {
+            "> **Windows signing:** This package is unsigned. Verify the published SHA-256 checksums before running it.`n`n"
+          } else {
+            ""
+          }
           [IO.File]::WriteAllText(
             "release-notes.md",
-            $match.Groups[1].Value.Trim() + "`n",
+            $signingNotice + $match.Groups[1].Value.Trim() + "`n",
             [Text.UTF8Encoding]::new($false)
           )
 
